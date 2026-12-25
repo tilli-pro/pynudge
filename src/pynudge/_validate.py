@@ -56,6 +56,14 @@ def require_naive_datetime(value: object, operation: str) -> None:
         fail(operation)
 
 
+def require_aware_datetime(value: object, operation: str) -> None:
+    """None passes. A naive one is refused: it does not say which instant it is."""
+    if value is None:
+        return
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        fail(operation)
+
+
 def require_positive_id(value: object, operation: str) -> None:
     if value is None:
         fail(operation)
