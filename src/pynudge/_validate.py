@@ -76,10 +76,16 @@ def require_aware_datetime(value: object, operation: str) -> None:
     fail(operation)
 
 
+def is_positive_id(value: object) -> TypeGuard[int]:
+    # bool is an int, but never an id.
+    return (
+        isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= _MAX_SAFE_INTEGER
+    )
+
+
 def require_positive_id(value: object, operation: str) -> None:
-    if value is None:
+    if not is_positive_id(value):
         fail(operation)
-    require_int_in_range(value, 1, _MAX_SAFE_INTEGER, operation)
 
 
 def require_merge_tags(value: object, operation: str) -> None:

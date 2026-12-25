@@ -146,7 +146,7 @@ CALLS: dict[str, Call] = {
     "send.logid-missing": plain_email,
     "send.fanout-accepted": plain_email,
     "send.fanout-rejected": send(merge_tags={**TAGS, "PhoneNumber": PHONE}),
-    "send.nudge-id-accepted": send(external_ref=None, nudge_id=42),
+    "send.nudge-id-accepted": send(external_ref=None, nudge_id=1),
     "send.server-error": plain_email,
     "send.not-enough-balance": send_sms(),
     "send.exception-filter": plain_email,

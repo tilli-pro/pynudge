@@ -11,6 +11,7 @@ from typing import TypeGuard
 from pynudge._errors import Channel
 from pynudge._send import Recipient
 from pynudge._transport import NudgeRequest, NudgeResponse
+from pynudge._validate import is_positive_id
 from pynudge._wire import SendChannel, channel_from_code, from_wire_tags, read_field
 
 __all__ = ["AsyncFakeTransport", "FakeTemplate", "FakeTransport", "Intercept", "SentMessage"]
@@ -129,7 +130,7 @@ class AsyncFakeTransport(FakeTransport):
 
 
 def _check_templates(templates: tuple[FakeTemplate, ...]) -> None:
-    """Raises `ValueError` for a catalogue in which a send could not name one template."""
+    """Raises `ValueError` for a bad `nudge_id`, or when a send could not name one template."""
     refs: set[tuple[str, Channel]] = set()
     ids: set[tuple[int, Channel]] = set()
     for template in templates:
@@ -138,6 +139,8 @@ def _check_templates(templates: tuple[FakeTemplate, ...]) -> None:
             raise ValueError(f"fake transport: duplicate template {name}")
         refs.add((template.external_ref, template.channel))
         if template.nudge_id is not None:
+            if not is_positive_id(template.nudge_id):
+                raise ValueError(f"fake transport: template {name} has an unusable nudge_id")
             if (template.nudge_id, template.channel) in ids:
                 raise ValueError(
                     "fake transport: duplicate template "

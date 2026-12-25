@@ -106,16 +106,21 @@ as do its proxy and TLS settings. A client-level `auth` **replaces the API key h
 SDK follows no redirect, whichever client sends the request, because a followed redirect could carry the key to
 another host.
 
+An event hook that raises, such as one that calls `raise_for_status()`, hides the answer from the SDK: a real
+status then becomes `network`, and its meaning is lost. Leave judging the status to the SDK.
+
 ### Transports
 
 `HttpTransport(api_key=..., base_url=..., http_client=...)` is what `NudgeClient` uses by default, and
 `AsyncHttpTransport` is its async form. A transport has one method, `request`, which takes a `NudgeRequest` and
 returns a `NudgeResponse`; the `Transport` and `AsyncTransport` protocols describe it. A transport moves bytes
 and never judges a status: the client does that, so every transport behaves the same. It signals that no
-response arrived by raising: `TimeoutError` becomes `timeout`, any other exception becomes `network`. A custom
-transport must apply `request.timeout` itself. A `NudgeRequest` carries `json`, `form` (a tuple of
-`NudgeFormPart`), or neither; no operation in this version uses `form`. A client given a `transport` still
-requires and checks `api_key`.
+response arrived by raising. A custom transport signals a timeout by raising the builtin `TimeoutError`, which
+becomes `timeout`; any other exception becomes `network`, and so does returning anything but a `NudgeResponse`.
+A `NudgeError` it raises itself passes through unchanged, including its `retryable`. A custom transport must
+apply `request.timeout` itself. A `NudgeRequest` carries `json`, `form` (a tuple of `NudgeFormPart`), or
+neither; no operation in this version uses `form`. A client given a `transport` still requires and checks
+`api_key`.
 
 ## Send
 
@@ -278,7 +283,7 @@ Every failed call raises a `NudgeError`; no method returns a failure. Branch on 
 | `conflict` | Reserved: no route in this version answers 409. | no |
 | `rate-limited` | The account's or the recipient's limit. Nudge did not carry the call out. | yes |
 | `server` | Nudge failed, or answered a success it could not have meant. | when safe |
-| `network` | No response arrived. The outcome is unknown and Nudge may have sent. | when safe |
+| `network` | No usable response. The outcome is unknown and Nudge may have sent. | when safe |
 | `timeout` | No response within `timeout`. The outcome is unknown and Nudge may have sent. | when safe |
 
 `retryable` is `True` only when repeating this exact call is safe and can help. "When safe" means that a repeat
@@ -323,13 +328,14 @@ A `NudgeError` has these attributes:
   `server_message` is not in `str`, `repr` or `args`, but it is an ordinary attribute: a serialiser that dumps
   every attribute copies it. Read it deliberately.
 - A `SendLeg` is `channel`, `accepted`, `notification_log_id`, `code` (one of the codes above, `None` when
-  accepted) and `nudge_err_code`. `channel` has the type `Channel`; the channels you can send on have the type
-  `SendChannel`. The leg of the channel you asked for is not in `fan_out`: the result or the error itself
-  reports it. When the send you asked for fails and a leg was accepted, that channel was sent, so `retryable`
-  is `False` whatever the code: a repeat would send it again.
-- For `network` and `timeout`, `__cause__` is the exception the transport raised. The HTTP transport raises a
-  builtin `TimeoutError`, or a builtin `ConnectionError` for any other `httpx` failure; its message is the
-  name of the `httpx` class, such as `ConnectError`, and it chains nothing further.
+  accepted) and `nudge_err_code`. `channel` has the type `Channel`. The type of a send's `channel` is
+  `SendChannel`, which already names channels that later versions add; only `email` and `sms` are accepted now.
+  The leg of the channel you asked for is not in `fan_out`: the result or the error itself reports it. When the
+  send you asked for fails and a leg was accepted, that channel was sent, so `retryable` is `False` whatever
+  the code: a repeat would send it again.
+- For `network` and `timeout`, `__cause__` is the exception the transport raised, if it raised one. The HTTP
+  transport raises a builtin `TimeoutError`, or a builtin `ConnectionError` for any other `httpx` failure; its
+  message is the name of the `httpx` class, such as `ConnectError`, and it chains nothing further.
 
 ## Testing with the fake transport
 
@@ -390,7 +396,7 @@ throttled = NudgeClient(
   accepts the call when the records exist as declared; the converse need not hold. Check the records themselves
   with a real send.
 - The fake uses no timer and no randomness, so it never times out by itself. A catalogue in which a send could
-  match two templates raises `ValueError`.
+  match two templates, or a `nudge_id` that is not a positive integer, raises `ValueError`.
 
 ## Differences from nudge.js
 
@@ -435,6 +441,9 @@ pynudge is also deliberately stricter, or different, here:
   transport, or anything raised by a custom `Transport`, reaches `__cause__` as that code raised it, with
   whatever it holds. And a tool that captures the local variables of traceback frames (an error reporter with
   local-variable capture on, for example) can still see your input and the client object.
+- An `http://` `base_url` sends the key in clear text. Use `https://` for anything but a local test server.
+- The HTTP client that pynudge creates honours the proxy environment variables (`HTTPS_PROXY` and similar), as
+  `httpx` does. Pass your own `http_client` with `trust_env=False` to ignore them.
 - The SDK writes no logs. `httpx` itself logs each request's method, URL and status at `INFO` on the `httpx`
   logger.
 - A `NudgeError`'s own attributes carry no request input, and its message never holds Nudge's text, a

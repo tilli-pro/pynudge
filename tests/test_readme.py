@@ -91,7 +91,6 @@ def test_every_python_block_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(httpx.Client, "send", no_network)
     monkeypatch.setattr(httpx.AsyncClient, "send", no_network)
     monkeypatch.setenv("NUDGE_API_KEY", "test-api-key")
-    monkeypatch.delenv("NUDGE_BASE_URL", raising=False)
 
     namespace: dict[str, object] = {"__name__": "readme"}
     assert BLOCKS

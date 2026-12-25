@@ -127,6 +127,21 @@ def test_refuses_a_bad_catalogue(
     assert str(caught.value) == message
 
 
+@pytest.mark.parametrize("nudge_id", [0, -1, True, 1.0, "7", 2**53])
+@pytest.mark.parametrize("fake_type", [FakeTransport, AsyncFakeTransport])
+def test_refuses_a_template_with_an_unusable_nudge_id(
+    fake_type: type[FakeTransport], nudge_id: Any
+):
+    with pytest.raises(ValueError) as caught:
+        fake_type(templates=[FakeTemplate("welcome", "sms", (), nudge_id=nudge_id)])
+    assert str(caught.value) == "fake transport: template welcome/sms has an unusable nudge_id"
+
+
+@pytest.mark.parametrize("nudge_id", [None, 1, 2**53 - 1])
+def test_accepts_a_template_with_a_usable_nudge_id(nudge_id: int | None):
+    FakeTransport(templates=[FakeTemplate("welcome", "sms", (), nudge_id=nudge_id)])
+
+
 def test_accepts_a_catalogue_that_only_looks_repeated():
     FakeTransport(
         templates=[
