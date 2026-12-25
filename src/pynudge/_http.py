@@ -1,4 +1,9 @@
-"""The transports on `httpx`. No other module of the package imports it."""
+"""The transports on `httpx`.
+
+An `httpx` exception holds its request, and with it the API key; an encoding error holds the text
+it failed on. So nothing raised here chains either one: each is replaced by a fresh error, raised
+outside the `except` block so that `__context__` is None too.
+"""
 
 import json
 import re
@@ -42,6 +47,29 @@ def _file_entry(part: NudgeFormPart) -> tuple[str | None, str | bytes] | tuple[s
     return (part.filename or "", part.content, part.content_type or "application/octet-stream")
 
 
+def _encode_json(value: object) -> bytes | None:
+    """The request body, or None for a value that cannot be sent as JSON."""
+    try:
+        return json.dumps(
+            value, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode()
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+# Every class `httpx` raises; only the first covers failures on the wire.
+_HTTPX_ERRORS = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
+
+
+def _no_response(failure: Exception) -> Exception:
+    """A builtin error to raise in place of an `httpx` one.
+
+    It names the class only: a message of `httpx` can quote a header value or a line of the reply.
+    """
+    kind = TimeoutError if isinstance(failure, httpx.TimeoutException) else ConnectionError
+    return kind(type(failure).__name__)
+
+
 def _read_response(response: httpx.Response) -> NudgeResponse:
     text = response.text
     body: object = None
@@ -62,12 +90,17 @@ class _Connection:
         self.__api_key = api_key.strip(_HTTP_WHITESPACE)
         self._root = (DEFAULT_BASE_URL if base_url is None else base_url).rstrip("/")
 
+    def _headers(self, *, json_body: bool) -> dict[str, str]:
+        headers = {"authorization": self.__api_key, "accept": "application/json"}
+        if json_body:
+            headers["content-type"] = "application/json"
+        return headers
+
     def _build(
         self, client: httpx.Client | httpx.AsyncClient, request: NudgeRequest
     ) -> httpx.Request:
         if request.json is not None and request.form is not None:
             fail(request.operation)
-        headers = {"authorization": self.__api_key, "accept": "application/json"}
         content: bytes | None = None
         files: list[tuple[str, tuple[str | None, str | bytes] | tuple[str, bytes, str]]] | None
         files = None
@@ -77,22 +110,23 @@ class _Connection:
             files = [(part.name, _file_entry(part)) for part in request.form]
         elif request.json is not None:
             # Serialised here, so that a value that is not JSON is told apart from a failed send.
-            try:
-                content = json.dumps(
-                    request.json, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-                ).encode()
-            except (TypeError, ValueError):
+            content = _encode_json(request.json)
+            if content is None:
                 fail(request.operation)
-            headers["content-type"] = "application/json"
-        return client.build_request(
-            request.method,
-            f"{self._root}/{request.path}",
-            params=request.query or None,
-            headers=headers,
-            content=content,
-            files=files,
-            timeout=request.timeout,
-        )
+        try:
+            return client.build_request(
+                request.method,
+                f"{self._root}/{request.path}",
+                params=request.query or None,
+                # Not kept in a local: a traceback would show the key.
+                headers=self._headers(json_body=content is not None),
+                content=content,
+                files=files,
+                timeout=request.timeout,
+            )
+        except (TypeError, ValueError, httpx.InvalidURL):
+            pass  # text that cannot be encoded, in the query or the form
+        fail(request.operation)
 
 
 class HttpTransport(_Connection):
@@ -114,9 +148,12 @@ class HttpTransport(_Connection):
         try:
             # A followed redirect could carry the key to another host.
             response = self._client.send(built, follow_redirects=False)
-        except httpx.TimeoutException as exc:
-            raise TimeoutError() from exc
-        return _read_response(response)
+        except _HTTPX_ERRORS as exc:
+            failure = _no_response(exc)
+        else:
+            return _read_response(response)
+        del built  # it holds the key, and a traceback keeps the locals
+        raise failure
 
     def close(self) -> None:
         """Close the client, if this transport created it."""
@@ -143,9 +180,12 @@ class AsyncHttpTransport(_Connection):
         try:
             # A followed redirect could carry the key to another host.
             response = await self._client.send(built, follow_redirects=False)
-        except httpx.TimeoutException as exc:
-            raise TimeoutError() from exc
-        return _read_response(response)
+        except _HTTPX_ERRORS as exc:
+            failure = _no_response(exc)
+        else:
+            return _read_response(response)
+        del built  # it holds the key, and a traceback keeps the locals
+        raise failure
 
     async def aclose(self) -> None:
         """Close the client, if this transport created it."""

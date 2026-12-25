@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import uuid
 from collections.abc import Callable
 from email import message_from_bytes
@@ -10,6 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
+import pynudge
+from pynudge._client import AsyncNudgeClient, NudgeClient
 from pynudge._errors import NudgeError
 from pynudge._http import (
     DEFAULT_BASE_URL,
@@ -17,6 +20,7 @@ from pynudge._http import (
     HttpTransport,
     check_connection_options,
 )
+from pynudge._send import Recipient
 from pynudge._transport import NudgeFormPart, NudgeRequest, NudgeResponse
 
 BASE_URL = "https://nudge.example.com/api"
@@ -124,6 +128,53 @@ def assert_invalid(error: NudgeError, operation: str) -> None:
     assert (error.code, error.operation, error.status) == ("invalid", operation, None)
     assert error.retryable is False
     assert str(error) == f"nudge {operation}: invalid"
+
+
+_HTTPX_ERRORS = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
+_PACKAGE = os.path.dirname(pynudge.__file__) + os.sep
+
+
+def chain_of(error: BaseException) -> list[BaseException]:
+    """The error and everything reachable from it through `__cause__` and `__context__`."""
+    found: list[BaseException] = []
+    todo: list[BaseException | None] = [error]
+    while todo:
+        current = todo.pop()
+        if current is not None and all(current is not seen for seen in found):
+            found.append(current)
+            todo += [current.__cause__, current.__context__]
+    return found
+
+
+def assert_clean(error: BaseException, secret: str, *, frames: bool = True) -> None:
+    """Nothing an error reporter can reach from `error` holds a request or `secret`."""
+    for link in chain_of(error):
+        assert not isinstance(link, _HTTPX_ERRORS), repr(type(link))
+        assert not hasattr(link, "request")
+        for text in (str(link), repr(link), repr(link.args)):
+            assert secret not in text
+        # Reporters also record the locals of the frames on a traceback.
+        traceback = link.__traceback__ if frames else None
+        while traceback is not None:
+            frame = traceback.tb_frame
+            if frame.f_code.co_filename.startswith(_PACKAGE):
+                for name, value in frame.f_locals.items():
+                    assert not isinstance(value, httpx.Request), name
+                    try:
+                        shown = repr(value)
+                    except RecursionError:  # the too-deep body itself
+                        continue
+                    assert secret not in shown, name
+            traceback = traceback.tb_next
+
+
+def raising(failure: Exception) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if isinstance(failure, httpx.RequestError):
+            failure.request = request  # as `httpx` does for a real failure
+        raise failure
+
+    return handler
 
 
 def test_json_request_on_the_wire(rig: Rig):
@@ -247,11 +298,50 @@ def test_json_and_form_together_is_invalid(rig: Rig):
     assert rig.seen == []
 
 
-@pytest.mark.parametrize("value", [uuid.UUID(int=0), float("nan"), "\ud800"])
+def nested(depth: int) -> object:
+    value: object = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [uuid.UUID(int=0), float("nan"), "recipient@example.com\ud800", nested(200_000)],
+    ids=["uuid", "nan", "surrogate", "too-deep"],
+)
 def test_json_that_cannot_be_serialised_is_invalid(rig: Rig, value: object):
     with pytest.raises(NudgeError) as caught:
-        rig.send(send_request(json={"a": value}))
+        rig.send(send_request(json={"a": value}), api_key="sk-SECRET")
     assert_invalid(caught.value, "send")
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert_clean(caught.value, "sk-SECRET")
+    assert rig.seen == []
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        send_request(method="GET", query={"recipient": "private\ud800"}),
+        send_request(method="GET", query={"private\ud800": "x"}),
+        import_request(form=(NudgeFormPart("Channel", value="private\ud800"),)),
+        import_request(form=(NudgeFormPart("private\ud800", value="0"),)),
+        import_request(
+            form=(NudgeFormPart("File", filename="private\ud800", content=b"a"),),
+        ),
+    ],
+    ids=["query-value", "query-name", "form-value", "form-name", "filename"],
+)
+def test_text_that_cannot_be_encoded_is_invalid(rig: Rig, request_: NudgeRequest):
+    with pytest.raises(NudgeError) as caught:
+        rig.send(request_, api_key="sk-SECRET")
+    assert_invalid(caught.value, request_.operation)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert_clean(caught.value, "sk-SECRET")
+    # The caller's own input stays in the locals of the frames; it must not be on an error.
+    assert_clean(caught.value, "private", frames=False)
     assert rig.seen == []
 
 
@@ -315,28 +405,55 @@ def test_check_connection_options_names_the_operation_and_hides_the_key():
     assert caught.value.__context__ is None
 
 
-def test_httpx_timeout_becomes_builtin_timeout_error(rig: Rig):
-    failure = httpx.ReadTimeout("timed out")
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (httpx.ReadTimeout("quotes sk-SECRET"), TimeoutError),
+        (httpx.ConnectTimeout("quotes sk-SECRET"), TimeoutError),
+        (httpx.ConnectError("quotes sk-SECRET"), ConnectionError),
+        (httpx.LocalProtocolError("Illegal header value b'sk-SECRET'"), ConnectionError),
+        (httpx.TooManyRedirects("quotes sk-SECRET"), ConnectionError),
+        (httpx.InvalidURL("quotes sk-SECRET"), ConnectionError),
+        (httpx.StreamConsumed(), ConnectionError),
+        (httpx.CookieConflict("quotes sk-SECRET"), ConnectionError),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+def test_httpx_failure_becomes_a_builtin_error_without_the_request(
+    rig: Rig, failure: Exception, expected: type[Exception]
+):
+    rig.handler = raising(failure)
+    with pytest.raises(expected) as caught:
+        rig.send(send_request(json={"a": 1}), api_key="sk-SECRET")
+    assert type(caught.value) is expected
+    assert caught.value.args == (type(failure).__name__,)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert_clean(caught.value, "sk-SECRET")
 
-    def handler(_: httpx.Request) -> httpx.Response:
-        raise failure
 
-    rig.handler = handler
-    with pytest.raises(TimeoutError) as caught:
-        rig.send(send_request())
-    assert caught.value.__cause__ is failure
-
-
-def test_httpx_connect_error_propagates_as_is(rig: Rig):
-    failure = httpx.ConnectError("refused")
-
-    def handler(_: httpx.Request) -> httpx.Response:
-        raise failure
-
-    rig.handler = handler
-    with pytest.raises(httpx.ConnectError) as caught:
-        rig.send(send_request())
-    assert caught.value is failure
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [(httpx.ConnectError("quotes sk-SECRET"), "network"), (httpx.ReadTimeout("x"), "timeout")],
+    ids=["connect", "timeout"],
+)
+def test_client_error_chain_does_not_reach_the_request(rig: Rig, failure: Exception, code: str):
+    rig.handler = raising(failure)
+    options: dict[str, Any] = {"api_key": "sk-SECRET", "http_client": rig.client()}
+    message: dict[str, Any] = {
+        "channel": "email",
+        "external_ref": "fixture-ref",
+        "to": Recipient(email="recipient-1@example.com"),
+        "merge_tags": {},
+    }
+    with pytest.raises(NudgeError) as caught:
+        if rig.kind == "sync":
+            NudgeClient(**options).send(**message)
+        else:
+            asyncio.run(AsyncNudgeClient(**options).send(**message))
+    assert caught.value.code == code
+    assert len(chain_of(caught.value)) == 2
+    assert_clean(caught.value, "sk-SECRET")
 
 
 def test_repr_does_not_show_the_key(rig: Rig):
