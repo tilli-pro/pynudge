@@ -44,14 +44,28 @@ def operation_of(name: str) -> str:
 
 NAMES = sorted(path.stem for path in FIXTURES_DIR.glob("*.json"))
 
-# Requests the client never sends: validation refuses the duplicate tag and the two recipients of
-# send.recipient-failed; send.problem-details cannot bind on purpose.
-TRANSPORT_ONLY = ["send.duplicate-tag", "send.problem-details", "send.recipient-failed"]
+# Requests the client never sends, each with why.
+TRANSPORT_ONLY = [
+    "send.duplicate-tag",  # one tag name twice, ignoring case: refused locally
+    "send.logid-empty",  # the push channel, which this step does not send on
+    "send.problem-details",  # a body Nudge cannot bind, on purpose
+    "send.recipient-failed",  # two comma-joined recipients: refused locally
+]
 
 # The legs an account rule added, written from the recorded Results and independent of src/.
 FAN_OUT: dict[str, tuple[SendLeg, ...]] = {
-    name: (SendLeg(channel="sms", accepted=True, notification_log_id=placeholder_id(2)),)
-    for name in ("send.fanout-accepted", "send.fanout-rejected")
+    "send.fanout-accepted": (
+        SendLeg(
+            channel="sms",
+            accepted=False,
+            code="invalid",
+            nudge_err_code=115,
+            notification_log_id=None,
+        ),
+    ),
+    "send.fanout-rejected": (
+        SendLeg(channel="sms", accepted=True, notification_log_id=placeholder_id(2)),
+    ),
 }
 
 RETRY_AFTER = {"send.rate-limited-recipient": 2468}
@@ -129,9 +143,8 @@ CALLS: dict[str, Call] = {
     "send.do-not-call": send_sms(),
     "send.reassigned-number": send_sms(merge_tags={**TAGS, "LastContactDate": "2026-10-11"}),
     "send.logid-error-text": plain_email,
-    "send.logid-empty": plain_email,
     "send.logid-missing": plain_email,
-    "send.fanout-accepted": send(merge_tags={**TAGS, "PhoneNumber": PHONE}),
+    "send.fanout-accepted": plain_email,
     "send.fanout-rejected": send(merge_tags={**TAGS, "PhoneNumber": PHONE}),
     "send.nudge-id-accepted": send(external_ref=None, nudge_id=42),
     "send.server-error": plain_email,
@@ -358,13 +371,16 @@ def test_classifies_what_the_client_never_sends(kind: str, name: str) -> None:
 
     outcome = FIXTURE_OUTCOMES[name]
     assert isinstance(outcome, Fails)
-    error = classify_response(operation, response, requested_channel="email")
+    channel = "push" if name == "send.logid-empty" else "email"
+    error = classify_response(operation, response, requested_channel=channel)
     assert error is not None
     assert error.operation == operation
     assert error.code == outcome.code
     assert error.status == outcome.status
     assert error.nudge_err_code == outcome.nudge_err_code
     assert error.notification_log_id == outcome.notification_log_id
+    assert error.retry_after_seconds is None
+    assert error.fan_out == ()
 
 
 def _refused_calls() -> dict[str, Call]:
@@ -374,6 +390,7 @@ def _refused_calls() -> dict[str, Call]:
         "send.duplicate-tag": send(
             merge_tags={tag["tagName"]: tag["tagValue"] for tag in duplicate}
         ),
+        "send.logid-empty": send(channel="push", to=Recipient()),
         "send.recipient-failed": send(to=Recipient(email=recipients)),
     }
 
@@ -385,6 +402,21 @@ def test_refuses_before_any_request(kind: str, name: str) -> None:
         call_client(kind, replay, _refused_calls()[name])
     assert (raised.value.code, raised.value.status) == ("invalid", None)
     assert replay.requests == []
+
+
+@pytest.mark.parametrize("keyed", [True, False])
+def test_reads_the_retry_rule_of_a_failed_send(kind: str, keyed: bool) -> None:
+    call = keyed_email if keyed else plain_email
+    retryable = {
+        "send.rate-limited-recipient": True,
+        "send.rate-limited-account": True,
+        "send.server-error": keyed,
+        "send.fanout-rejected": False,  # the added SMS was sent: no repeat, key or not
+    }
+    for name, expected in retryable.items():
+        with pytest.raises(NudgeError) as raised:
+            call_client(kind, Replay(load_fixture(name)), call)
+        assert raised.value.retryable is expected, name
 
 
 def test_a_listed_window_returns_a_log_from_nudges_extra_day(kind: str) -> None:

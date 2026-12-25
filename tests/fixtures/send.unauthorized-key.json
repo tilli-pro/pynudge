@@ -1,31 +1,6 @@
 {
   "origin": "derived",
   "source": "envelope-and-errors.md §2.2; send-channels.md §5.1",
-  "request": {
-    "method": "POST",
-    "path": "v2/Nudge/Send",
-    "body": {
-      "nudgeExternalRef": "fixture-ref",
-      "channel": 0,
-      "toEmailAddress": "recipient-1@example.com",
-      "mergeTags": [
-        {
-          "tagName": "fixtureTag",
-          "tagValue": "fixture value"
-        }
-      ]
-    }
-  },
-  "response": {
-    "status": 401,
-    "headers": {
-      "content-type": "application/json; charset=utf-8"
-    },
-    "body": {
-      "HasErrors": true,
-      "Code": 400,
-      "ErrCode": 101,
-      "Error": "API KEY not found or Invalid API KEY"
-    }
-  }
+  "request": { "method": "POST", "path": "v2/Nudge/Send", "body": { "nudgeExternalRef": "fixture-ref", "channel": 0, "toEmailAddress": "recipient-1@example.com", "mergeTags": [{ "tagName": "fixtureTag", "tagValue": "fixture value" }] } },
+  "response": { "status": 401, "headers": { "content-type": "application/json; charset=utf-8" }, "body": { "HasErrors": true, "Code": 400, "ErrCode": 101, "Error": "API KEY not found or Invalid API KEY" } }
 }

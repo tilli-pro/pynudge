@@ -1,22 +1,6 @@
 {
   "origin": "derived",
   "source": "stats.md §7",
-  "request": {
-    "method": "GET",
-    "path": "v1/NotificationStats/GetNotificationDetails",
-    "query": {
-      "channel": "Email",
-      "notificationLogId": "00000000-0000-4000-8000-000000000001"
-    }
-  },
-  "response": {
-    "status": 400,
-    "headers": {
-      "content-type": "application/json; charset=utf-8"
-    },
-    "body": {
-      "hasErrors": false,
-      "data": null
-    }
-  }
+  "request": { "method": "GET", "path": "v1/NotificationStats/GetNotificationDetails", "query": { "channel": "Email", "notificationLogId": "00000000-0000-4000-8000-000000000001" } },
+  "response": { "status": 400, "headers": { "content-type": "application/json; charset=utf-8" }, "body": { "data": null, "code": 200, "errCode": 0, "errors": [], "hasErrors": false, "errorGuid": null } }
 }
