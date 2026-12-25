@@ -1,0 +1,6 @@
+{
+  "origin": "derived",
+  "source": "send-channels.md §4.2",
+  "request": { "method": "POST", "path": "v2/Nudge/Send", "body": { "nudgeExternalRef": "fixture-ref", "channel": 3, "mergeTags": [{ "tagName": "fixtureTag", "tagValue": "fixture value" }], "recipientId": "fixture-recipient" } },
+  "response": { "status": 200, "headers": { "content-type": "application/json; charset=utf-8" }, "body": { "HasErrors": false, "Code": 200, "NotificationLogId": "" } }
+}
