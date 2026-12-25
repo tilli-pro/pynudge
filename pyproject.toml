@@ -33,3 +33,6 @@ select = ["E", "F", "I", "W", "UP", "B"]
 typeCheckingMode = "standard"
 include = ["src", "tests"]
 strict = ["src"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/pyproject.toml"]
