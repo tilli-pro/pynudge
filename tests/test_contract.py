@@ -407,16 +407,17 @@ def test_refuses_before_any_request(kind: str, name: str) -> None:
 @pytest.mark.parametrize("keyed", [True, False])
 def test_reads_the_retry_rule_of_a_failed_send(kind: str, keyed: bool) -> None:
     call = keyed_email if keyed else plain_email
-    retryable = {
-        "send.rate-limited-recipient": True,
-        "send.rate-limited-account": True,
-        "send.server-error": keyed,
-        "send.fanout-rejected": False,  # the added SMS was sent: no repeat, key or not
+    # name -> (retryable, transient)
+    rules = {
+        "send.rate-limited-recipient": (True, True),
+        "send.rate-limited-account": (True, True),
+        "send.server-error": (keyed, True),
+        "send.fanout-rejected": (False, False),  # the added SMS was sent: no repeat, key or not
     }
-    for name, expected in retryable.items():
+    for name, expected in rules.items():
         with pytest.raises(NudgeError) as raised:
             call_client(kind, Replay(load_fixture(name)), call)
-        assert raised.value.retryable is expected, name
+        assert (raised.value.retryable, raised.value.transient) == expected, name
 
 
 def test_a_listed_window_returns_a_log_from_nudges_extra_day(kind: str) -> None:

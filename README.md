@@ -309,6 +309,7 @@ A `NudgeError` has these attributes:
 | `operation` | `send`, `stats.list`, `stats.details`, `preferences.get`, `preferences.history` or `preferences.update`; `NudgeClient` or `HttpTransport` for a bad option. |
 | `status` | The HTTP status, `None` when there was no response or no request. |
 | `retryable` | Whether to repeat the call, as above. |
+| `transient` | `True` for `rate-limited`, `server`, `network` and `timeout`: the kind of failure that can pass by itself, whether or not a repeat is safe. Decide on a repeat with `retryable`. |
 | `retry_after_seconds` | On `rate-limited`: a `Retry-After` header, or the wait Nudge names, rounded up to whole seconds. `None` when Nudge names no wait. |
 | `nudge_err_code` | Nudge's own error number, when the body carries one. |
 | `notification_log_id` | The log behind a `rejected` send, when Nudge created one. |
@@ -407,7 +408,6 @@ Python:
 | arrays and plain objects in results | tuples and frozen dataclasses |
 | time strings as input | a naive `datetime` for stats `from_` and `to`, an aware one for `consent_date`; results keep strings |
 | `serverMessage` is non-enumerable | `server_message` is left out of `str`, `repr` and `args` |
-| `transient` (0.2.0) | no such attribute |
 
 pynudge is also deliberately stricter, or different, here:
 

@@ -18,6 +18,10 @@ NudgeErrorCode = Literal[
 
 Channel = Literal["email", "sms", "whatsapp", "push", "ivr"]
 
+_TRANSIENT_CODES: frozenset[NudgeErrorCode] = frozenset(
+    {"rate-limited", "server", "network", "timeout"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class SendLeg:
@@ -37,6 +41,7 @@ class NudgeError(Exception):
     operation: str
     status: int | None
     retryable: bool  # True only when repeating this exact call is safe and can help
+    transient: bool  # True when the code can pass by itself, whether or not a repeat is safe
     retry_after_seconds: int | None
     nudge_err_code: int | None
     notification_log_id: str | None
@@ -66,10 +71,12 @@ class NudgeError(Exception):
         self.notification_log_id = notification_log_id
         self.server_message = server_message
         self.fan_out = tuple(fan_out)
+        self.transient = code in _TRANSIENT_CODES
+        # A rate-limited request was not carried out; any other transient failure may have been.
         # A retry would send again on any channel that already accepted.
-        self.retryable = (
-            code == "rate-limited" or (replay_safe and code in ("server", "network", "timeout"))
-        ) and not any(leg.accepted for leg in self.fan_out)
+        self.retryable = (code == "rate-limited" or (self.transient and replay_safe)) and not any(
+            leg.accepted for leg in self.fan_out
+        )
 
     def __reduce__(self):
         # The default calls __init__ with `args`, which cannot fill keyword-only parameters.
