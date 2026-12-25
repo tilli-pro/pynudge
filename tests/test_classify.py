@@ -214,6 +214,33 @@ def test_send_error_text_in_the_id_becomes_the_server_message():
     assert e.server_message == "Email address is not valid" and e.notification_log_id is None
 
 
+# The same reading of a log id that is not one GUID, on the envelope and on a leg.
+NOT_ONE_GUID: list[tuple[str, NudgeErrorCode]] = [
+    ("", "rejected"),
+    (" ", "rejected"),
+    (",", "rejected"),
+    (" , ", "rejected"),
+    (f"{G1},{G2}", "server"),
+    (f"{G1}, {G2}", "server"),
+    (f"{G1},", "server"),
+    (f"{G1},oops", "invalid"),
+    ("Bad address, try again", "invalid"),
+]
+
+
+@pytest.mark.parametrize("log_id,code", NOT_ONE_GUID)
+def test_send_reads_a_log_id_that_is_not_one_guid(log_id: str, code: NudgeErrorCode):
+    e = failure("send", r(200, {**OK_BODY, "NotificationLogId": log_id}))
+    assert (e.code, e.status, e.notification_log_id) == (code, 200, None)
+    assert e.server_message == (log_id if code == "invalid" else None)
+
+
+@pytest.mark.parametrize("log_id,code", NOT_ONE_GUID)
+def test_a_leg_reads_a_log_id_that_is_not_one_guid(log_id: str, code: NudgeErrorCode):
+    leg = {"channel": 1, "errCode": 0, "notificationLogId": log_id}
+    assert read_fan_out({"Results": [leg]}, "email") == (SendLeg("sms", False, None, code),)
+
+
 def test_send_with_one_guid_is_not_an_error():
     assert classify_response("send", r(200, OK_BODY)) is None
 

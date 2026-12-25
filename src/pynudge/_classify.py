@@ -186,11 +186,13 @@ def _code_from_log_id(log_id: object) -> NudgeErrorCode | None:
     """What a log id says about a send that reported no error; None is an accepted send."""
     if is_guid(log_id):
         return None
-    if log_id == "":
+    if not isinstance(log_id, str):
+        return "server"
+    parts = [part.strip() for part in log_id.split(",") if part.strip()]
+    if not parts:
         return "rejected"  # nothing was queued
-    if isinstance(log_id, str) and "," not in log_id:
-        return "invalid"
-    return "server"
+    # Several GUIDs cannot answer for one recipient; anything else is an error text.
+    return "server" if all(is_guid(part) for part in parts) else "invalid"
 
 
 def _code_from_status(status: int, body: object) -> NudgeErrorCode:
