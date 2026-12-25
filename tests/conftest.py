@@ -9,6 +9,7 @@ import pytest
 
 from pynudge._client import AsyncNudgeClient, NudgeClient
 from pynudge._transport import NudgeRequest, NudgeResponse
+from pynudge.testing import AsyncFakeTransport, FakeTransport
 
 Handler = Callable[[NudgeRequest], NudgeResponse]
 
@@ -54,5 +55,23 @@ def make_client(request: pytest.FixtureRequest) -> Callable[..., Any]:
         if request.param == "sync":
             return NudgeClient(transport=_SyncTransport(handler), **options)
         return _Blocking(AsyncNudgeClient(transport=_AsyncTransport(handler), **options))
+
+    return make
+
+
+@pytest.fixture(params=["sync", "async"])
+def make_fake_client(request: pytest.FixtureRequest) -> Callable[..., Any]:
+    """`make_fake_client(**fake_options)`: a client over a new fake transport, and that fake.
+
+    As with `make_client`, the client's methods are all synchronous.
+    """
+
+    def make(**options: Any) -> tuple[Any, FakeTransport]:
+        if request.param == "sync":
+            fake = FakeTransport(**options)
+            return NudgeClient(api_key="test-api-key", transport=fake), fake
+        fake = AsyncFakeTransport(**options)
+        client = AsyncNudgeClient(api_key="test-api-key", transport=fake)
+        return _Blocking(client), fake
 
     return make
