@@ -4,7 +4,7 @@ A failure names the operation and nothing else, so that no input ends up on the 
 """
 
 from collections.abc import Collection
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import NoReturn, TypeGuard
 
 from pynudge._errors import NudgeError
@@ -60,11 +60,20 @@ def require_naive_datetime(value: object, operation: str) -> None:
 
 
 def require_aware_datetime(value: object, operation: str) -> None:
-    """None passes. A naive one is refused: it does not say which instant it is."""
+    """None passes. A naive one is refused: it does not say which instant it is.
+
+    So is one that falls outside the years 1 to 9999 in UTC, where it cannot be written.
+    """
     if value is None:
         return
     if not isinstance(value, datetime) or value.utcoffset() is None:
         fail(operation)
+    try:
+        value.astimezone(UTC)
+        return
+    except OverflowError:
+        pass  # refused outside the block, so that the error chains nothing
+    fail(operation)
 
 
 def require_positive_id(value: object, operation: str) -> None:

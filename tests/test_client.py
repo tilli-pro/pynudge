@@ -1,11 +1,14 @@
 import asyncio
+import gc
 import inspect
 import logging
+import warnings
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 import pytest
+from test_http import assert_clean
 
 from pynudge._client import AsyncNudgeClient, NudgeClient, _finish
 from pynudge._errors import NudgeError
@@ -17,6 +20,7 @@ from pynudge._preferences import (
 from pynudge._send import Recipient, SendResult, send_operation
 from pynudge._stats import stats_details_operation, stats_list_operation
 from pynudge._transport import NudgeRequest, NudgeResponse, Operation
+from pynudge.testing import AsyncFakeTransport
 
 MakeClient = Callable[..., Any]
 
@@ -245,6 +249,47 @@ def test_transport_exception_is_network(make_client: MakeClient) -> None:
 def test_timeout_keeps_the_original_as_cause(make_client: MakeClient) -> None:
     cause = TimeoutError()
     assert failure(make_client(Recorder(cause)), "stats.details").__cause__ is cause
+
+
+@pytest.mark.parametrize("answer", [None, OK.body, "text", (200, {}, OK.body)])
+@pytest.mark.parametrize("keyed", [True, False])
+def test_an_answer_that_is_no_response_is_network(
+    make_client: MakeClient, answer: Any, keyed: bool
+) -> None:
+    client = make_client(Recorder(answer), api_key="sk-SECRET")
+    error = failure(client, "send", **({"idempotency_key": "key-1"} if keyed else {}))
+    assert (error.code, error.operation, error.status) == ("network", "send", None)
+    assert error.retryable is keyed
+    assert (error.__cause__, error.__context__) == (None, None)
+    assert_clean(error, "sk-SECRET")
+
+
+def test_a_coroutine_in_place_of_a_response_is_network_and_is_closed(
+    make_client: MakeClient,
+) -> None:
+    async def answer() -> NudgeResponse:
+        raise AssertionError("not expected to run")
+
+    made: list[Any] = []
+
+    def handler(request: NudgeRequest) -> Any:
+        made.append(answer())
+        return made[-1]
+
+    error = failure(make_client(handler, api_key="sk-SECRET"), "stats.list")
+    assert (error.code, error.operation, error.retryable) == ("network", "stats.list", True)
+    assert_clean(error, "sk-SECRET")
+    assert inspect.getcoroutinestate(made[0]) == inspect.CORO_CLOSED
+
+
+def test_an_async_fake_given_to_the_sync_client_is_network() -> None:
+    transport: Any = AsyncFakeTransport(templates=[])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        error = failure(NudgeClient(api_key=API_KEY, transport=transport), "send")
+        gc.collect()
+    assert (error.code, error.retryable) == ("network", False)
+    assert [str(warning.message) for warning in caught] == []
 
 
 def test_nudge_error_from_transport_is_not_rewrapped(make_client: MakeClient) -> None:

@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Literal, TypeGuard
+from typing import Literal, TypeGuard, cast
 
 from pynudge._errors import Channel
 
@@ -42,7 +42,11 @@ def read_field(body: object, name: str) -> object | None:
     if not is_record(body):
         return None
     wanted = name.lower()
-    return next((value for key, value in body.items() if key.lower() == wanted), None)
+    # A transport of the caller's own may answer a mapping that did not come from JSON.
+    fields = cast(Mapping[object, object], body).items()
+    return next(
+        (value for key, value in fields if isinstance(key, str) and key.lower() == wanted), None
+    )
 
 
 def read_string(body: object, name: str) -> str | None:

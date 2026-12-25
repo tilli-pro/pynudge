@@ -1,5 +1,6 @@
 """The sync and async clients: build an operation, move it, judge and read the answer."""
 
+import inspect
 from collections.abc import Awaitable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol, Self, TypeVar
@@ -58,8 +59,13 @@ def _call_timeout(per_call: float | None, default: float, operation: str) -> flo
     return default if per_call is None else float(per_call)
 
 
-def _finish(operation: Operation[T], response: NudgeResponse) -> T:
+def _finish(operation: Operation[T], response: object) -> T:
+    """Judge and read what the transport returned, which a caller's own can get wrong."""
     name = operation.request.operation
+    if not isinstance(response, NudgeResponse):
+        if inspect.iscoroutine(response):  # an async transport given to the sync client
+            response.close()  # or Python warns that it was never awaited
+        raise NudgeError(code="network", operation=name, replay_safe=operation.replay_safe)
     error = classify_response(
         name,
         response,

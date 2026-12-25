@@ -45,6 +45,11 @@ def test_read_field_takes_the_first_matching_key():
     assert read_field({"other": 1, "error": "second", "Error": "x"}, "ERROR") == "second"
 
 
+def test_read_field_skips_a_key_that_is_not_a_string():
+    assert read_field({1: "a", None: "b", b"error": "c", "Error": "d"}, "error") == "d"
+    assert read_field({1: "a"}, "error") is None
+
+
 @pytest.mark.parametrize("body", [[], [{"error": "x"}], None, "error", 5, {"other": 1}])
 def test_read_field_without_the_key_is_none(body: object):
     assert read_field(body, "error") is None

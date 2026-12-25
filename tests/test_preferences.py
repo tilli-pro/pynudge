@@ -312,6 +312,29 @@ def test_consent_date_must_be_an_aware_datetime(consent_date: object):
     assert_invalid(lambda: upd(consent_date=consent_date), "preferences.update")
 
 
+@pytest.mark.parametrize(
+    "consent_date",
+    [
+        datetime.min.replace(tzinfo=timezone(timedelta(hours=1))),
+        datetime.max.replace(tzinfo=timezone(timedelta(hours=-1))),
+    ],
+    ids=["before-year-1", "after-year-9999"],
+)
+def test_consent_date_outside_the_years_of_utc_is_invalid(consent_date: datetime):
+    with pytest.raises(NudgeError) as caught:
+        upd(consent_date=consent_date)
+    assert (caught.value.code, caught.value.operation) == ("invalid", "preferences.update")
+    assert (caught.value.__cause__, caught.value.__context__) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("extreme", "sent"),
+    [(datetime.min, "0001-01-01T00:00:00Z"), (datetime.max, "9999-12-31T23:59:59Z")],
+)
+def test_the_first_and_last_instants_of_utc_are_accepted(extreme: datetime, sent: str):
+    assert body_of(upd(consent_date=extreme.replace(tzinfo=UTC)))["consentDate"] == sent
+
+
 def test_update_read_needs_success_true():
     read = upd().read
     assert read(NudgeResponse(200, {}, {"data": {"success": True}})) is True
