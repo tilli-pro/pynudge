@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -142,6 +143,25 @@ def test_list_adds_every_filter_under_its_wire_name():
         ("skip", 20),
         ("top", 10),
     ]
+
+
+_TEXT_FILTERS = {
+    "notification_log_id": "notificationLogId",
+    "recipient_id": "recipientId",
+    "email": "email",
+}
+
+
+@pytest.mark.parametrize("field", _TEXT_FILTERS)
+@pytest.mark.parametrize("bad", ["", "   ", UUID(int=1), 5])
+def test_list_refuses_a_blank_or_non_string_filter(field: str, bad: object):
+    assert_invalid("stats.list", lst, **{field: bad})
+
+
+@pytest.mark.parametrize(("field", "wire_name"), _TEXT_FILTERS.items())
+def test_list_omits_a_none_filter_and_sends_a_filled_one_unchanged(field: str, wire_name: str):
+    assert wire_name not in body_of(lst(**{field: None}))
+    assert body_of(lst(**{field: " x "}))[wire_name] == " x "
 
 
 def test_list_keeps_zero_filters():

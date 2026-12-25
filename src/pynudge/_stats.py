@@ -96,6 +96,10 @@ def stats_list_operation(
     operation = "stats.list"
     require_channel(channel, _ALLOWED_CHANNELS, operation)
     require_filled(time_zone, operation)
+    # A blank one, from an unset variable, would list every recipient's logs.
+    for value in (notification_log_id, recipient_id, email):
+        if value is not None:
+            require_filled(value, operation)
     require_int_in_range(top, 1, _MAX_TOP, operation)
     require_non_negative(skip, operation)
     require_non_negative(status, operation)
