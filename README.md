@@ -36,7 +36,7 @@ nudge = NudgeClient(api_key=os.environ["NUDGE_API_KEY"])
 |---|---|---|
 | `api_key` | required | The raw key, without a `Bearer ` prefix. Visible ASCII, with whitespace only at the edges. |
 | `base_url` | `DEFAULT_BASE_URL`, `https://app.nudge.net/api` | The API root, which ends in `/api`. The SDK appends the versioned routes. |
-| `timeout` | `10.0` | Seconds, above 0. |
+| `timeout` | `10.0` | Seconds, above 0 and at most `600.0` (10 minutes). |
 | `http_client` | a client the SDK creates | An `httpx.Client`, or an `httpx.AsyncClient` for `AsyncNudgeClient`, to reuse. Not allowed together with `transport`. |
 | `transport` | the HTTP transport | Replaces the HTTP transport. Tests pass a fake. |
 
@@ -90,6 +90,9 @@ Every method takes `timeout=`, in seconds, which replaces the client's timeout f
 ```python
 nudge.stats.list(channel="email", time_zone="UTC", timeout=30.0)
 ```
+
+A timeout is at most `600.0` seconds (10 minutes), on the client and per call. A longer one is refused as
+`invalid`, not shortened.
 
 The HTTP transport hands the timeout to `httpx`, which applies it to each phase of a request (connect, write,
 read, pool), not as one total deadline. There is no cancel signal: an async caller cancels the task, and a sync

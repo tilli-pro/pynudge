@@ -5,6 +5,8 @@ import pytest
 
 from pynudge import NudgeError
 from pynudge._validate import (
+    MAX_IMPORT_TIMEOUT,
+    MAX_TIMEOUT,
     fail,
     is_filled,
     require_channel,
@@ -126,7 +128,7 @@ def test_bad_nudge_reference(ref: object, nudge_id: object):
     assert_invalid(lambda: require_nudge_ref(ref, nudge_id, OP))
 
 
-@pytest.mark.parametrize("value", [None, 1, 0.001, 10.0, 2**31])
+@pytest.mark.parametrize("value", [None, 1, 0.001, 10.0, 600, 600.0])
 def test_good_timeout(value: object):
     require_timeout(value, OP)
 
@@ -134,3 +136,18 @@ def test_good_timeout(value: object):
 @pytest.mark.parametrize("value", [0, 0.0, -1, math.nan, math.inf, True, "100", [250]])
 def test_bad_timeout(value: object):
     assert_invalid(lambda: require_timeout(value, OP))
+
+
+@pytest.mark.parametrize("value", [600.0001, 601, 1800.0, pytest.param(10**400, id="huge")])
+def test_timeout_above_ten_minutes_is_invalid(value: object):
+    assert_invalid(lambda: require_timeout(value, OP))
+
+
+def test_timeout_ceiling_can_be_raised_to_that_of_an_import():
+    assert (MAX_TIMEOUT, MAX_IMPORT_TIMEOUT) == (600.0, 1800.0)
+    require_timeout(1800.0, "batch.import", ceiling=MAX_IMPORT_TIMEOUT)
+    for value in (1800.5, 10**400):
+        assert_invalid(
+            lambda value=value: require_timeout(value, "batch.import", ceiling=MAX_IMPORT_TIMEOUT),
+            "batch.import",
+        )

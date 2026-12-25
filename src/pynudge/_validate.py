@@ -3,7 +3,6 @@
 A failure names the operation and nothing else, so that no input ends up on the error.
 """
 
-import math
 from collections.abc import Collection
 from datetime import datetime
 from typing import NoReturn, TypeGuard
@@ -13,6 +12,10 @@ from pynudge._wire import is_record
 
 _MAX_SAFE_INTEGER = 2**53 - 1  # above this a JSON number is not read back exactly
 _MAX_IDEMPOTENCY_KEY_LENGTH = 200
+
+# Seconds. The most a call may wait; an import, which uploads a file, may wait longer.
+MAX_TIMEOUT = 600.0
+MAX_IMPORT_TIMEOUT = 1800.0
 
 
 def fail(operation: str) -> NoReturn:
@@ -102,10 +105,10 @@ def require_nudge_ref(external_ref: object, nudge_id: object, operation: str) ->
         require_filled(external_ref, operation)
 
 
-def require_timeout(value: object, operation: str) -> None:
-    """Seconds. None passes: the client's own timeout applies."""
+def require_timeout(value: object, operation: str, *, ceiling: float = MAX_TIMEOUT) -> None:
+    """Seconds, at most `ceiling`. None passes: the client's own timeout applies."""
     if value is None:
         return
-    # The comparison is False for NaN too.
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value < math.inf:
+    # The comparison is False for NaN too, and unlike float() it takes an int of any size.
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value <= ceiling:
         fail(operation)

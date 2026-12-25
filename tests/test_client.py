@@ -337,7 +337,18 @@ def test_per_call_timeout_overrides(make_client: MakeClient, operation: str) -> 
     assert type(handler.requests[0].timeout) is float
 
 
-BAD_TIMEOUTS = [0, -1, float("inf"), float("nan"), "10", True]
+def test_timeout_of_exactly_ten_minutes_is_accepted(make_client: MakeClient) -> None:
+    for operation in CALLS:
+        handler = Recorder(reply(CALLS[operation][2]))
+        call(make_client(handler, timeout=600.0), operation)
+        call(make_client(handler), operation, timeout=600.0)
+        assert [request.timeout for request in handler.requests] == [600.0, 600.0]
+
+
+BAD_TIMEOUTS = [
+    *(0, -1, float("inf"), float("nan"), "10", True, 600.0001, 601),
+    pytest.param(10**400, id="huge"),  # float() of it would raise OverflowError
+]
 
 
 @pytest.mark.parametrize("t", BAD_TIMEOUTS)
