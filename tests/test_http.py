@@ -280,6 +280,30 @@ def test_bad_base_url_is_invalid(rig: Rig, url: object):
     assert rig.created == []
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://u:p@nudge.example.com/api",
+        "https://u@nudge.example.com/api",
+        "https://:p@nudge.example.com/api",
+    ],
+)
+def test_base_url_with_credentials_is_invalid_and_not_shown(rig: Rig, url: str):
+    with pytest.raises(NudgeError) as caught:
+        rig.build(base_url=url)
+    assert_invalid(caught.value, "HttpTransport")
+    shown = (str(caught.value), repr(caught.value), repr(caught.value.args))
+    for text in shown:
+        assert "u:p" not in text
+        assert "nudge.example.com" not in text
+    assert rig.created == []
+
+
+def test_base_url_with_an_at_sign_in_the_path_is_accepted(rig: Rig):
+    rig.send(send_request(), base_url="https://nudge.example.com/a@b")
+    assert rig.seen[0].headers["authorization"] == API_KEY
+
+
 def test_check_connection_options_names_the_operation_and_hides_the_key():
     check_connection_options("NudgeClient", API_KEY, None)
     check_connection_options("NudgeClient", " \tkey\n", BASE_URL)

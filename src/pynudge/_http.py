@@ -29,7 +29,8 @@ def _is_http_root(base_url: object) -> bool:
         return False
     try:
         url = httpx.URL(base_url)
-        return url.scheme in ("http", "https") and url.host != ""
+        # `httpx` would send credentials in the URL as Basic auth, in place of the key.
+        return url.scheme in ("http", "https") and url.host != "" and url.userinfo == b""
     except (httpx.InvalidURL, ValueError):
         return False
 
