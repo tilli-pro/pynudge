@@ -323,8 +323,9 @@ A `NudgeError` has these attributes:
   `SendChannel`. The leg of the channel you asked for is not in `fan_out`: the result or the error itself
   reports it. When the send you asked for fails and a leg was accepted, that channel was sent, so `retryable`
   is `False` whatever the code: a repeat would send it again.
-- For `network` and `timeout` the transport's own exception is on `__cause__` (see
-  [Security notes](#security-notes) before you log it).
+- For `network` and `timeout`, `__cause__` is the exception the transport raised. The HTTP transport raises a
+  builtin `TimeoutError`, or a builtin `ConnectionError` for any other `httpx` failure; its message is the
+  name of the `httpx` class, such as `ConnectError`, and it chains nothing further.
 
 ## Testing with the fake transport
 
@@ -423,14 +424,17 @@ pynudge is also deliberately stricter, or different, here:
 ## Security notes
 
 - The API key is kept by the HTTP transport. It is sent raw in the `authorization` header, as Nudge expects.
-  The SDK never logs it and never puts it in a `NudgeError`'s attributes or message.
-- **The exception chain is different.** For `network` and `timeout`, `__cause__` leads to the `httpx`
-  exception, whose `request` holds the headers, including the API key, and the body, including the recipient
-  and the merge-tag values. Do not serialise the causes of a `NudgeError` in depth.
+  The SDK never logs it and attaches it to no error.
+- The HTTP transport puts no `httpx` exception, and so no request, on an error's `__cause__` or `__context__`.
+  A request that cannot be encoded raises `invalid` with no chained exception.
+- **Two limits.** An exception other than an `httpx` one, raised by your own `http_client`'s hooks, `auth` or
+  transport, or anything raised by a custom `Transport`, reaches `__cause__` as that code raised it, with
+  whatever it holds. And a tool that captures the local variables of traceback frames (an error reporter with
+  local-variable capture on, for example) can still see your input and the client object.
 - The SDK writes no logs. `httpx` itself logs each request's method, URL and status at `INFO` on the `httpx`
   logger.
-- A `NudgeError` itself carries no request input, and its message never holds Nudge's text, a recipient, a
-  merge-tag value or the key. Treat `server_message` as possibly naming the recipient.
+- A `NudgeError`'s own attributes carry no request input, and its message never holds Nudge's text, a
+  recipient, a merge-tag value or the key. Treat `server_message` as possibly naming the recipient.
 - Keep the key on the server, out of your repository; read it from the environment or a secret store.
 
 ## Licence
