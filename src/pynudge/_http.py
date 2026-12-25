@@ -7,6 +7,7 @@ outside the `except` block so that `__context__` is None too.
 
 import json
 import re
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
 
@@ -19,6 +20,8 @@ _HTTP_WHITESPACE = "\t\n\r "
 # The key as a header value: visible ASCII only, with at most HTTP whitespace around it.
 # Anything else inside it can make the HTTP stack raise an error that quotes the whole key.
 _HEADER_SAFE_KEY = re.compile(r"[\t\n\r ]*[\x21-\x7e]+[\t\n\r ]*")
+# A path appended after a query or a fragment would become part of it, and whitespace is a mistake.
+_NOT_IN_ROOT = re.compile(r"[?#\s]")
 
 
 def check_connection_options(operation: str, api_key: object, base_url: object) -> None:
@@ -30,7 +33,7 @@ def check_connection_options(operation: str, api_key: object, base_url: object) 
 
 
 def _is_http_root(base_url: object) -> bool:
-    if not isinstance(base_url, str):
+    if not isinstance(base_url, str) or _NOT_IN_ROOT.search(base_url) is not None:
         return False
     try:
         url = httpx.URL(base_url)
@@ -70,8 +73,13 @@ def _no_response(failure: Exception) -> Exception:
     return kind(type(failure).__name__)
 
 
+def _no_cookies() -> CookieJar:
+    """A jar that stores nothing, so that no request carries a `cookie` header."""
+    return CookieJar(DefaultCookiePolicy(allowed_domains=()))
+
+
 def _read_response(response: httpx.Response) -> NudgeResponse:
-    text = response.text
+    text = response.text.removeprefix("\ufeff")  # a byte order mark, which JSON does not allow
     body: object = None
     if text != "":
         try:
@@ -141,7 +149,7 @@ class HttpTransport(_Connection):
     ) -> None:
         super().__init__(api_key, base_url)
         self._owns_client = http_client is None
-        self._client = httpx.Client() if http_client is None else http_client
+        self._client = httpx.Client(cookies=_no_cookies()) if http_client is None else http_client
 
     def request(self, request: NudgeRequest) -> NudgeResponse:
         built = self._build(self._client, request)
@@ -173,7 +181,9 @@ class AsyncHttpTransport(_Connection):
     ) -> None:
         super().__init__(api_key, base_url)
         self._owns_client = http_client is None
-        self._client = httpx.AsyncClient() if http_client is None else http_client
+        self._client = (
+            httpx.AsyncClient(cookies=_no_cookies()) if http_client is None else http_client
+        )
 
     async def request(self, request: NudgeRequest) -> NudgeResponse:
         built = self._build(self._client, request)

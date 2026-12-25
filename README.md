@@ -46,7 +46,7 @@ and QA `https://qa.nudge.net/api`. A root without `/api` reaches no route.
 The key is stripped of whitespace at its edges, so a key read from a file with a trailing newline works. A key
 with a space or any other character that is not visible ASCII inside it is refused, so `Bearer <key>` is too. A
 `base_url` must be an `http` or `https` URL with a host; one that carries credentials
-(`https://user:pass@host/api`) is refused.
+(`https://user:pass@host/api`), a query, a fragment or whitespace is refused.
 
 Options are checked when the client is created: a bad option raises a `NudgeError` with code `invalid` at once.
 
@@ -416,7 +416,8 @@ pynudge is also deliberately stricter, or different, here:
 
 - **Stats filters:** a `notification_log_id`, `recipient_id` or `email` filter that is supplied but blank or not
   a string is refused as `invalid`; nudge.js sends it as given. `None` means no filter.
-- **Credentials in `base_url`** (`https://user:pass@host/...`) are refused as `invalid`.
+- **Credentials in `base_url`** (`https://user:pass@host/...`) are refused as `invalid`, and so are a query, a
+  fragment and whitespace.
 - **Recipients:** a `Recipient` must carry exactly the field for its channel; nudge.js ignores the others.
 - **Your own `http_client`** is used as given: its default headers, `auth` and cookies apply, and a
   client-level `auth` would replace the API key header. The SDK follows no redirect.

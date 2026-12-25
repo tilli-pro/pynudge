@@ -233,6 +233,10 @@ def test_default_base_url_is_the_production_root():
         ('[{"a":1}]', [{"a": 1}]),
         ("<html>", "<html>"),
         ("", None),
+        ('\ufeff{"a":1}', {"a": 1}),
+        ('\ufeff\ufeff{"a":1}', '\ufeff{"a":1}'),  # one mark only is stripped
+        ("\ufeff<html>", "<html>"),
+        ("\ufeff", None),
     ],
 )
 def test_response_body_is_json_else_text_else_none(rig: Rig, text: str, body: object):
@@ -260,6 +264,32 @@ def test_redirect_is_not_followed(rig: Rig, follow: bool | None):
     assert response.status == 307
     assert response.headers["location"] == "https://evil.example.com/"
     assert len(rig.seen) == 1
+
+
+def send_twice(rig: Rig, **options: Any) -> list[httpx.Request]:
+    """Two requests through one transport, the first of which is answered with a cookie."""
+    rig.handler = lambda _: httpx.Response(200, headers={"set-cookie": "session=abc; Path=/"})
+    transport = rig.build(**options)
+    for _ in range(2):
+        if isinstance(transport, HttpTransport):
+            transport.request(send_request())
+        else:
+            asyncio.run(transport.request(send_request()))
+    return rig.seen
+
+
+def test_created_client_keeps_no_cookie(rig: Rig):
+    seen = send_twice(rig)
+    assert len(seen) == 2
+    assert all("cookie" not in request.headers for request in seen)
+    [client] = rig.created
+    assert list(client.cookies.jar) == []
+
+
+def test_given_client_keeps_its_own_cookies(rig: Rig):
+    seen = send_twice(rig, http_client=rig.client(cookies={"own": "1"}))
+    assert seen[0].headers["cookie"] == "own=1"
+    assert "session=abc" in seen[1].headers["cookie"]
 
 
 def test_form_is_sent_as_multipart_in_order_with_repeats(rig: Rig):
@@ -386,6 +416,31 @@ def test_base_url_with_credentials_is_invalid_and_not_shown(rig: Rig, url: str):
     for text in shown:
         assert "u:p" not in text
         assert "nudge.example.com" not in text
+    assert rig.created == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://nudge.example.com/api?x=1",
+        "https://nudge.example.com/api?",
+        "https://nudge.example.com/api#f",
+        "https://nudge.example.com/api#",
+        "https://nudge.example.com/api ",
+        " https://nudge.example.com/api",
+        "https://nudge.example.com/api\n",
+        "https://nudge.example.com/a pi",
+        "https://nudge.exa mple.com",
+        "https://nudge.example.com/api\u00a0",
+    ],
+)
+def test_base_url_that_would_build_a_wrong_url_is_invalid_and_not_shown(rig: Rig, url: str):
+    with pytest.raises(NudgeError) as caught:
+        rig.build(base_url=url)
+    assert_invalid(caught.value, "HttpTransport")
+    assert len(chain_of(caught.value)) == 1
+    # The caller's own input stays in the locals of the frames; it must not be on an error.
+    assert_clean(caught.value, "nudge.exa", frames=False)
     assert rig.created == []
 
 

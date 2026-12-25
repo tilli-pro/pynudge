@@ -493,6 +493,23 @@ def test_retry_after_from_the_per_recipient_text(span: str, seconds: int | None)
     assert (e.code, e.retry_after_seconds) == ("rate-limited", seconds)
 
 
+@pytest.mark.parametrize(
+    "text,seconds",
+    [
+        ("Rate limit exceeded. Retry after 00:00:30.", 30),
+        ("Rate limit exceeded for this recipient (5 per 1 h). Retry after 00:00:30.5.", 31),
+        ("Rate limit exceeded (5 per 60 min). Retry after 1.00:00:00. Contact support.", 86400),
+        ("Rate limit exceeded (5 per 60 min). Retry after 00:00:30", None),
+        ("Rate limit exceeded (5 per 60 min). retry after 00:00:30.", None),
+        ("Rate limit exceeded (5 per 60 min). Retry after 00:00:30.12345678.", None),
+        ("Rate limit exceeded (5 per 60 min).", None),
+    ],
+)
+def test_retry_after_is_found_anywhere_in_the_text(text: str, seconds: int | None):
+    e = failure("send", r(429, flattened(429, text)))
+    assert (e.code, e.retry_after_seconds) == ("rate-limited", seconds)
+
+
 def test_retry_after_header_comes_before_the_text():
     body = flattened(400, "Rate limit exceeded (5 per 60 min). Retry after 00:00:30.")
     assert failure("send", r(400, body, {"retry-after": "5"})).retry_after_seconds == 5

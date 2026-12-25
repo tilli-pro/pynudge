@@ -32,10 +32,11 @@ _ERR_CODES: dict[int, NudgeErrorCode] = {
 
 # Bounded, so that int() cannot refuse a very long run of digits.
 _RETRY_AFTER_HEADER = re.compile(r"[0-9]{1,9}")
-# The duration is .NET TimeSpan text: [d.]hh:mm:ss[.fffffff]
+# The per-recipient limit's wait, .NET TimeSpan text: [d.]hh:mm:ss[.fffffff]. TimeSpan has at most
+# 8 digits of days. The digit test after the full stop keeps a longer fraction from being read as
+# whole seconds.
 _RETRY_AFTER_TEXT = re.compile(
-    r"Rate limit exceeded \([0-9]+ per [0-9]+ min\)\. Retry after "
-    r"(?:([0-9]{1,8})\.)?([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,7}))?\."
+    r"Retry after (?:([0-9]{1,8})\.)?([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,7}))?\.(?![0-9])"
 )
 
 
@@ -292,7 +293,7 @@ def _retry_after(response: NudgeResponse) -> int | None:
     header = response.headers.get("retry-after")
     if header is not None and _RETRY_AFTER_HEADER.fullmatch(header):
         return int(header)
-    match = _RETRY_AFTER_TEXT.fullmatch(_error_text(response.body) or "")
+    match = _RETRY_AFTER_TEXT.search(_error_text(response.body) or "")
     if match is None:
         return None
     days, hours, minutes, seconds, fraction = (int(group or 0) for group in match.groups())

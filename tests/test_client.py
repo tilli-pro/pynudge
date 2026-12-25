@@ -503,8 +503,8 @@ def test_close_closes_the_transport_it_built_only(monkeypatch: pytest.MonkeyPatc
     built: list[httpx.Client] = []
 
     class Recorded(httpx.Client):
-        def __init__(self) -> None:
-            super().__init__()
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
             built.append(self)
 
     monkeypatch.setattr(httpx, "Client", Recorded)
@@ -529,8 +529,8 @@ async def test_aclose_closes_the_transport_it_built_only(monkeypatch: pytest.Mon
     built: list[httpx.AsyncClient] = []
 
     class Recorded(httpx.AsyncClient):
-        def __init__(self) -> None:
-            super().__init__()
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
             built.append(self)
 
     monkeypatch.setattr(httpx, "AsyncClient", Recorded)
