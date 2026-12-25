@@ -1,0 +1,30 @@
+{
+  "origin": "derived",
+  "source": "envelope-and-errors.md §2.7; send-channels.md §3.10",
+  "request": {
+    "method": "POST",
+    "path": "v2/Nudge/Send",
+    "body": {
+      "nudgeExternalRef": "fixture-ref",
+      "channel": 0,
+      "toEmailAddress": "recipient-1@example.com",
+      "mergeTags": [
+        {
+          "tagName": "fixtureTag",
+          "tagValue": "fixture value"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "HasErrors": true,
+      "Code": 429,
+      "Error": "Rate limit exceeded (5 per 60 min). Retry after 00:41:07.1234567."
+    }
+  }
+}
