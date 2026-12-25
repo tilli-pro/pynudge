@@ -5,6 +5,7 @@ A failure names the operation and nothing else, so that no input ends up on the 
 
 import math
 from collections.abc import Collection
+from datetime import datetime
 from typing import NoReturn, TypeGuard
 
 from pynudge._errors import NudgeError
@@ -39,6 +40,19 @@ def require_int_in_range(value: object, lo: int, hi: int, operation: str) -> Non
         return
     # bool is an int, but never a number a caller means.
     if not isinstance(value, int) or isinstance(value, bool) or not lo <= value <= hi:
+        fail(operation)
+
+
+def require_non_negative(value: object, operation: str) -> None:
+    """None passes: the field is optional."""
+    require_int_in_range(value, 0, _MAX_SAFE_INTEGER, operation)
+
+
+def require_naive_datetime(value: object, operation: str) -> None:
+    """None passes. An aware one is refused: Nudge reads the wall time in the request's zone."""
+    if value is None:
+        return
+    if not isinstance(value, datetime) or value.tzinfo is not None:
         fail(operation)
 
 

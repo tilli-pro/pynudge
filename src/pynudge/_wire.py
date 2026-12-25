@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from types import MappingProxyType
 from typing import Literal, TypeGuard
 
@@ -81,6 +82,11 @@ def from_wire_tags(value: object) -> dict[str, str] | None:
             return None
         tags[name] = tag_value
     return tags
+
+
+def to_wall_time(value: datetime) -> str:
+    """`YYYY-MM-DDTHH:mm:ss` for a naive datetime. The fraction of a second is dropped."""
+    return value.isoformat(timespec="seconds")
 
 
 def digits_only(value: str) -> str:
