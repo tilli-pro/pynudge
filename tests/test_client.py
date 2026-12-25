@@ -221,6 +221,14 @@ def test_fan_out_reaches_the_error(make_client: MakeClient) -> None:
     assert error.retryable is False
 
 
+def test_an_unreadable_leg_leaves_the_others_on_the_error(make_client: MakeClient) -> None:
+    results = [{"channel": 0, "errCode": 143}, leg(1), leg(9)]
+    client = make_client(Recorder(reply({**SERVER_ERROR, "Results": results}, status=500)))
+    error = failure(client, "send", idempotency_key="key-1")
+    assert [(one.channel, one.accepted) for one in error.fan_out] == [("sms", True)]
+    assert (error.code, error.retryable) == ("server", False)
+
+
 def test_requested_channel_is_not_part_of_fan_out(make_client: MakeClient) -> None:
     client = make_client(Recorder(reply({**SERVER_ERROR, "Results": [leg(0)]}, status=500)))
     error = failure(client, "send", idempotency_key="key-1")

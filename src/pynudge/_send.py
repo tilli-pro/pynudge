@@ -69,8 +69,8 @@ def send_operation(
 
     def read(response: NudgeResponse) -> SendResult | None:
         log_id = read_field(response.body, "NotificationLogId")
-        fan_out = read_fan_out(response.body, channel)
-        if not is_guid(log_id) or fan_out is None:
+        fan_out, complete = read_fan_out(response.body, channel)
+        if not is_guid(log_id) or not complete:
             return None
         return SendResult(notification_log_id=log_id, fan_out=fan_out)
 

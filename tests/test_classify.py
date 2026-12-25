@@ -238,7 +238,8 @@ def test_send_reads_a_log_id_that_is_not_one_guid(log_id: str, code: NudgeErrorC
 @pytest.mark.parametrize("log_id,code", NOT_ONE_GUID)
 def test_a_leg_reads_a_log_id_that_is_not_one_guid(log_id: str, code: NudgeErrorCode):
     leg = {"channel": 1, "errCode": 0, "notificationLogId": log_id}
-    assert read_fan_out({"Results": [leg]}, "email") == (SendLeg("sms", False, None, code),)
+    expected = SendLeg("sms", False, None, code)
+    assert read_fan_out({"Results": [leg]}, "email") == ((expected,), True)
 
 
 def test_send_with_one_guid_is_not_an_error():
@@ -520,16 +521,35 @@ FAILED_SMS = SendLeg(
 
 
 def test_fan_out_drops_the_requested_channels_own_leg():
-    assert read_fan_out({"Results": RESULTS}, "email") == (FAILED_SMS,)
+    assert read_fan_out({"Results": RESULTS}, "email") == ((FAILED_SMS,), True)
+
+
+def test_fan_out_drops_only_the_first_leg_on_the_requested_channel():
+    second = {"channel": 0, "notificationLogId": G2, "errCode": 0}
+    third = {"channel": 0, "errCode": 146}
+    legs, complete = read_fan_out({"Results": [*RESULTS, second, third]}, "email")
+    assert legs == (
+        FAILED_SMS,
+        SendLeg("email", True, G2),
+        SendLeg("email", False, None, "rejected", 146),
+    )
+    assert complete is True
+
+
+def test_a_second_accepted_leg_on_the_requested_channel_stops_retry():
+    results = [{"channel": 0, "errCode": 143}, {"channel": 0, "notificationLogId": G1}]
+    e = failure("send", r(500, {"Results": results}), requested_channel="email")
+    assert (e.code, e.fan_out, e.retryable) == ("server", (SendLeg("email", True, G1),), False)
 
 
 def test_fan_out_without_a_requested_channel_keeps_every_leg():
-    assert read_fan_out({"Results": RESULTS}, None) == (SendLeg("email", True, G1), FAILED_SMS)
+    legs = (SendLeg("email", True, G1), FAILED_SMS)
+    assert read_fan_out({"Results": RESULTS}, None) == (legs, True)
 
 
 @pytest.mark.parametrize("body", [{}, {"Results": None}, {"Results": []}, None, "text", []])
 def test_fan_out_without_results_is_empty(body: object):
-    assert read_fan_out(body, "email") == ()
+    assert read_fan_out(body, "email") == ((), True)
 
 
 @pytest.mark.parametrize(
@@ -581,12 +601,13 @@ def test_fan_out_without_results_is_empty(body: object):
     ],
 )
 def test_leg_rules(leg: dict[str, object], expected: SendLeg):
-    assert read_fan_out({"results": [leg]}, "email") == (expected,)
+    assert read_fan_out({"results": [leg]}, "email") == ((expected,), True)
 
 
 @pytest.mark.parametrize("leg", [{"channel": 9}, {"channel": "sms"}, {"errCode": 0}, None])
-def test_a_leg_on_an_unknown_channel_cannot_be_read(leg: object):
-    assert read_fan_out({"Results": [*RESULTS, leg]}, "email") is None
+def test_an_unreadable_leg_is_left_out_and_the_list_is_not_complete(leg: object):
+    assert read_fan_out({"Results": [leg, *RESULTS]}, "email") == ((FAILED_SMS,), False)
+    assert read_fan_out({"Results": [*RESULTS, leg]}, "email") == ((FAILED_SMS,), False)
 
 
 @pytest.mark.parametrize("status", [200, 400, 429])
@@ -598,6 +619,22 @@ def test_leg_on_an_unknown_channel_makes_the_response_server(status: int):
     }
     e = failure("send", r(status, body), requested_channel="email")
     assert (e.code, e.status, e.fan_out) == ("server", status, ())
+
+
+@pytest.mark.parametrize("status", [200, 400, 429, 500])
+def test_an_unreadable_leg_does_not_hide_an_accepted_one(status: int):
+    body = {
+        **OK_BODY,
+        "Results": [
+            {"channel": 0, "errCode": 143, "errors": ["x"]},
+            {"channel": 1, "errCode": 0, "notificationLogId": G2},
+            {"channel": 9, "errCode": 0},
+        ],
+    }
+    e = failure("send", r(status, body), replay_safe=True, requested_channel="email")
+    assert (e.code, e.status) == ("server", status)
+    assert e.fan_out == (SendLeg("sms", True, G2),)
+    assert e.retryable is False
 
 
 def test_results_are_read_for_the_send_family_only():

@@ -72,11 +72,14 @@ def classify_response(
 ) -> NudgeError | None:
     """The error a response stands for, or None when it may be read as a success."""
     rules = OPERATIONS.get(operation, _GENERAL_RULES)
-    fan_out = read_fan_out(response.body, requested_channel) if rules.send_family else ()
-    if fan_out is None:
-        failure = _Failure("server", _server_message(response.body))
-    else:
+    fan_out: tuple[SendLeg, ...] = ()
+    complete = True
+    if rules.send_family:
+        fan_out, complete = read_fan_out(response.body, requested_channel)
+    if complete:
         failure = _find_failure(rules, response)
+    else:  # Nudge sends on the channels we know only, so the body is not what it seems
+        failure = _Failure("server", _server_message(response.body))
     if failure is None:
         return None
     return NudgeError(
@@ -87,7 +90,7 @@ def classify_response(
         nudge_err_code=_err_code(response.body),
         notification_log_id=failure.notification_log_id,
         server_message=failure.server_message,
-        fan_out=fan_out or (),
+        fan_out=fan_out,
         replay_safe=replay_safe,
     )
 
@@ -103,22 +106,29 @@ def classify_no_response(
     )
 
 
-def read_fan_out(body: object, requested_channel: Channel | None) -> tuple[SendLeg, ...] | None:
-    """The legs in `Results` without the requested channel's own, which the envelope reports.
+def read_fan_out(
+    body: object, requested_channel: Channel | None
+) -> tuple[tuple[SendLeg, ...], bool]:
+    """The readable legs in `Results`, and whether that is all of them.
 
-    None when a leg is on no channel we know, so the legs cannot be trusted.
+    The requested channel's own leg, which the envelope reports, is left out. Nudge puts it first,
+    so a later leg on that channel stays. A leg on no channel we know cannot be read.
     """
     results = read_field(body, "Results")
     if not is_list(results):
-        return ()
+        return (), True
     legs: list[SendLeg] = []
+    complete = True
+    own_leg_seen = False
     for entry in results:
         channel = channel_from_code(read_field(entry, "channel"))
         if channel is None:
-            return None
-        if channel != requested_channel:
+            complete = False
+        elif channel == requested_channel and not own_leg_seen:
+            own_leg_seen = True
+        else:
             legs.append(_read_leg(entry, channel))
-    return tuple(legs)
+    return tuple(legs), complete
 
 
 def _read_leg(entry: object, channel: Channel) -> SendLeg:
