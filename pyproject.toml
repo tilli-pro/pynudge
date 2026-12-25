@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "pynudge"
 version = "0.0.1"
 description = "Python client for the Nudge API"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
